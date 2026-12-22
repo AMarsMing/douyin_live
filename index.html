@@ -251,8 +251,16 @@
       <b>为什么要这个小程序？</b>抖音网页版在响应头声明了 <code>frame-ancestors</code> 白名单，任何第三方网页都嵌不进直播间（会白屏），接口也不允许跨域读取。而直播流 CDN 本身开启了 <code>Access-Control-Allow-Origin: *</code>，所以只要由本机小程序把流地址取回来，页面就能用 <code>&lt;video&gt;</code> 拉流，实现真正的多路同屏 + 独立音量。流地址是抖音签发的临时地址，页面每 3 分钟自动刷新。
     </div>
     <div class="portrow">
-      解析器地址：<input id="portInput" value="http://127.0.0.1:8787">
-      <button class="btn sm" id="savePort">保存并重连</button>
+      本机解析器：<input id="portInput" value="http://127.0.0.1:8787">
+      <button class="btn sm" id="savePort">保存</button>
+    </div>
+    <div class="portrow">
+      公网解析器（可选）：<input id="workerInput" placeholder="https://xxx.workers.dev">
+      <button class="btn sm" id="saveWorker">保存</button>
+    </div>
+    <div class="hint" style="margin-top:0">
+      填了公网 Worker 就优先用它 —— 手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
+      Worker 代码在仓库里的 <code>cloudflare_worker.js</code>，粘到 Cloudflare Workers 部署一次即可。
     </div>
     <div class="row"><button class="btn primary" id="helpClose" style="flex:1;justify-content:center">知道了</button></div>
   </div>
@@ -265,8 +273,14 @@
     <div class="cmd"><span>python3 douyin_live_helper.py</span><button class="btn sm copybtn" style="margin-left:auto">复制</button></div>
     <div class="cmd"><span>Windows：python douyin_live_helper.py</span><button class="btn sm copybtn" style="margin-left:auto">复制</button></div>
     <div class="hint">文件就是对话里给你的 <b>douyin_live_helper.py</b>，不用装任何第三方库。启动后窗口会显示「就绪 → http://127.0.0.1:8787」，保持窗口开着，再回来点下面的按钮。</div>
+    <div class="hint" style="margin-top:10px">
+      <b>手机上 / 用 GitHub Pages 打开时连不上本机</b>（浏览器禁止 https 页面访问 127.0.0.1）。
+      这种情况改用公网解析器：把仓库里的 <code>cloudflare_worker.js</code> 部署到 Cloudflare Workers，
+      拿到 <code>https://xxx.workers.dev</code> 后填到「?」里的「公网解析器」，保存即生效。
+    </div>
     <div class="row">
-      <button class="btn" id="retryHelper" style="flex:1;justify-content:center">已启动，重新连接</button>
+      <button class="btn" id="openWorker" style="flex:1;justify-content:center">填公网地址</button>
+      <button class="btn" id="retryHelper" style="flex:1;justify-content:center">已启动，重连</button>
       <button class="btn primary" id="helperClose" style="flex:1;justify-content:center">先去准备</button>
     </div>
   </div>
@@ -332,9 +346,17 @@
   }
   function hideTip(){ tipEl.classList.remove('show'); }
   function sameOrigin(){
-    return location.hostname==='127.0.0.1' || location.hostname==='localhost' || location.hostname==='[::1]';
+    var local = location.hostname==='127.0.0.1' || location.hostname==='localhost' || location.hostname==='[::1]';
+    if(!local) return false;
+    // 只有当页面就是由解析器本身托管时才算同源（端口一致）
+    var base=(localStorage.getItem('dy_helper')||'http://127.0.0.1:8787');
+    var m=base.match(/:(\d+)/);
+    var port=m?m[1]:'8787';
+    return location.port===port || (!location.port && port==='80');
   }
   function helperBase(){
+    var w=(localStorage.getItem('dy_worker')||'').trim();
+    if(w) return w.replace(/\/+$/,'');                // 公网 Worker：手机/分享链接也能用
     if(sameOrigin()) return '';                       // 由解析器托管页面 → 同源，无限制
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
   }
@@ -1000,7 +1022,25 @@
     setHelper(null);
     ping().then(function(ok){ toast(ok?'已连接':'没连上，检查地址和端口'); });
   };
-  document.getElementById('portInput').value=helperBase();
+  document.getElementById('saveWorker').onclick=function(){
+    var el=document.getElementById('workerInput');
+    var v=el.value.trim();
+    if(v && !/^https?:\/\//.test(v)) v='https://'+v;
+    if(v){ localStorage.setItem('dy_worker', v.replace(/\/+$/,'')); }
+    else { localStorage.removeItem('dy_worker'); }
+    setHelper(null);
+    ping().then(function(ok){
+      toast(ok?'公网解析器已连接':'还是连不上：检查 Worker 是否已 Deploy、地址是否带 https://');
+      if(ok) S.rooms.forEach(function(r){ if(r.status!=='playing') startRoom(r.id); });
+    });
+  };
+  document.getElementById('openWorker').onclick=function(){
+    document.getElementById('helperMask').classList.remove('show');
+    document.getElementById('helpMask').classList.add('show');
+    setTimeout(function(){ var e=document.getElementById('workerInput'); if(e){ e.focus(); e.scrollIntoView({block:'center'}); } },200);
+  };
+  document.getElementById('workerInput').value=(localStorage.getItem('dy_worker')||'');
+  document.getElementById('portInput').value=(localStorage.getItem('dy_helper')||'http://127.0.0.1:8787');
 
   masterEl.addEventListener('input', function(){
     S.master=Number(masterEl.value); masterVal.textContent=S.master; applyMaster(); save();
