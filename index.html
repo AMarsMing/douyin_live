@@ -289,7 +289,7 @@
   var S = load();
   var panels = new Map();
   var zTop = 10, helperOk = null;
-  var refreshTimer = null;
+  var refreshTimer = null, watchTimer = null;
 
   /* ---------- 存储 ---------- */
   function defaultState(){ return { v:2, rooms:[], master:100, seq:0 }; }
@@ -476,7 +476,7 @@
       return;
     }
 
-    room._busy=true; setStatus(room,'loading','正在获取直播流…');
+    room._busy=true; room._lastTry=Date.now(); setStatus(room,'loading','正在获取直播流…');
     api('/room?rid='+encodeURIComponent(room.rid)+(opts.fresh?'&fresh=1':''), 22000).then(function(j){
       room._busy=false;
       if(!j || !j.ok){ setStatus(room,'error',(j&&j.error)||'取不到直播流'); return; }
@@ -509,7 +509,7 @@
     if(p.media){
       p.media.addEventListener('playing', function onPlay(){
         if(settled) return; settled=true;
-        room.streamUrl=url;
+        room.streamUrl=url; room._autoN=0;
         setStatus(room,'playing');
         p.media.removeEventListener('playing', onPlay);
       });
@@ -574,6 +574,7 @@
   }
 
   function teardown(room){
+    room._detachUntil=Date.now()+2500;
     var p=panels.get(room.id); if(!p) return;
     if(p.hls){ try{ p.hls.destroy(); }catch(e){} p.hls=null; }
     if(p.flv){ try{ p.flv.destroy(); }catch(e){} p.flv=null; }
@@ -683,6 +684,13 @@
       hls:null, flv:null
     };
 
+    // 断流自动恢复：播放结束（下播/断流）或媒体报错时，自动重连而不是停在黑屏
+    p.media.addEventListener('ended', function(){ autoRecover(room.id,'播放结束'); });
+    p.media.addEventListener('error', function(){
+      var r=get(room.id); if(!r) return;
+      if(r.status==='playing'||r.status==='loading') autoRecover(room.id,'播放出错');
+    });
+
     p.head.addEventListener('pointerdown', function(e){
       if(e.target.closest('button,input')) return;
       startDrag(e, room.id);
@@ -778,9 +786,10 @@
       p.row.appendChild(mkBtn('新窗口看', function(){ window.open(room.url,'_blank','noopener'); }));
     }else if(st==='offline'){
       p.stIco.className='big'; p.stIco.textContent='💤';
-      p.tt.textContent='主播当前不在直播'; p.dd.textContent=room.title?('上次直播：'+room.title):'';
+      p.tt.textContent='等待开播';
+      p.dd.textContent=(room.title?('上次直播：'+room.title+' · '):'')+'每 60 秒自动检测，开播后自动接上';
       p.row.innerHTML='';
-      p.row.appendChild(mkBtn('再查一次', function(){ startRoom(room.id,{fresh:true}); }));
+      p.row.appendChild(mkBtn('立即检测', function(){ startRoom(room.id,{fresh:true}); }));
     }else if(st==='needhelper'){
       p.stIco.className='big'; p.stIco.textContent='🔌';
       p.tt.textContent='需要本机解析器';
@@ -892,6 +901,50 @@
   }
   function pauseAll(){ S.rooms.forEach(function(r){ if(r.status==='playing') pauseRoom(r.id); }); }
 
+  /* 自动巡检：离线每 60 秒查一次是否开播；出错按 5/10/20/40/60 秒退避重连 */
+  function autoRecover(id, why){
+    var room=get(id); if(!room) return;
+    if(!room.rid || room.kind!=='douyin') return;
+    if(room._detachUntil && Date.now()<room._detachUntil) return;  // 主动换流/暂停导致的事件，不算断流
+    if(room.status==='paused') return;
+    if(room._retryT) return;
+    var n=(room._autoN=(room._autoN||0)+1);
+    var wait=Math.min(60000, Math.pow(2, Math.min(n,4))*5000); // 10s→20s→40s→80s→60s
+    wait=Math.min(wait,60000);
+    setStatus(room,'loading','断流了，'+(wait/1000)+'秒后自动重连（第'+n+'次）');
+    room._retryT=setTimeout(function(){
+      room._retryT=null;
+      startRoom(id,{fresh:true});
+    }, wait);
+  }
+
+  function startAutoWatch(){
+    clearInterval(watchTimer);
+    watchTimer=setInterval(function(){
+      if(!helperOk) return;
+      S.rooms.forEach(function(r){
+        if(!r.rid || r.kind!=='douyin' || r._busy || r._retryT) return;
+        // 主播不在播 / 出错 / 停在上次状态 → 静默复查，开播了自动接上
+        if(r.status==='offline') startRoom(r.id,{fresh:true});
+        else if(r.status==='error' && (Date.now()-(r._lastTry||0))>30000) startRoom(r.id,{fresh:true});
+      });
+    }, 60000);
+  }
+
+  /* 兜底：视频其实已经在播、但 playing 事件没赶上绑定时，把状态校正为 playing */
+  function startPlayWatch(){
+    setInterval(function(){
+      panels.forEach(function(p, id){
+        var room=get(id); if(!room || !p.media) return;
+        if(room.status!=='loading') return;
+        var v=p.media;
+        if(v.readyState>=2 && !v.paused && v.currentTime>0.25 && v.videoWidth>0){
+          room._autoN=0; setStatus(room,'playing');
+        }
+      });
+    }, 1500);
+  }
+
   function startRefreshLoop(){
     clearInterval(refreshTimer);
     refreshTimer=setInterval(function(){
@@ -974,7 +1027,7 @@
       document.getElementById('helperMask').classList.add('show');
     }, 800);
   });
-  startRefreshLoop();
+  startRefreshLoop(); startAutoWatch(); startPlayWatch();
 })();
 </script>
 </body>
