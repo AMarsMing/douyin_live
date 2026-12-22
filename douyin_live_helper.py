@@ -32,6 +32,7 @@ import sys
 import time
 import threading
 import urllib.parse
+import socket
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -327,15 +328,44 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def lan_ips():
+    """列出本机局域网 IP，方便手机用同一个 WiFi 访问。"""
+    ips = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ips.append(s.getsockname()[0])
+        s.close()
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except Exception:
+        pass
+    return ips
+
+
 def main():
+    host = os.environ.get("DY_HELPER_HOST", "0.0.0.0")
     log("抖音直播流解析器启动中 …")
     try:
         ensure_ttwid()
     except Exception:
         pass
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    log("就绪 → 用浏览器打开  http://127.0.0.1:%d" % PORT)
-    log("        （页面和接口同源托管，不需要另外打开其它链接）")
+    srv = ThreadingHTTPServer((host, PORT), Handler)
+    log("就绪 → 电脑上用浏览器打开  http://127.0.0.1:%d" % PORT)
+    if host in ("0.0.0.0", "::"):
+        ips = lan_ips()
+        if ips:
+            log("       手机上（同一个 WiFi）打开下面任意一个地址：")
+            for ip in ips:
+                log("         http://%s:%d" % (ip, PORT))
+        log("       只在本机用的话，设 DY_HELPER_HOST=127.0.0.1 可以完全不给局域网开放")
+    else:
+        log("       仅本机可访问（%s）" % host)
     log("按 Ctrl+C 停止")
     try:
         srv.serve_forever()

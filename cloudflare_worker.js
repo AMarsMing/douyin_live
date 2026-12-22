@@ -42,6 +42,20 @@ const CORS = {
   "Access-Control-Max-Age": "86400",
 };
 
+/**
+ * 只允许你自己的页面调用，防止被别人扫到拿去当免费代理。
+ * 默认放行：github.io 上的页面、本机/局域网页面、命令行自测（无 Origin）。
+ * 你自己换了托管域名就把它加进 ALLOW_ORIGINS，或者留空数组 = 谁都能调。
+ */
+const ALLOW_ORIGINS = [/^https?:\/\/[\w.-]*\.github\.io$/, /^https?:\/\/localhost(:\d+)?$/, /^https?:\/\/127\.0\.0\.1(:\d+)?$/, /^https?:\/\/\d{1,3}(\.\d{1,3}){3}(:\d+)?$/];
+
+function originAllowed(req) {
+  const o = req.headers.get("Origin") || req.headers.get("Referer") || "";
+  if (!o) return true; // 命令行 / curl 自测
+  if (!ALLOW_ORIGINS.length) return true;
+  return ALLOW_ORIGINS.some((re) => re.test(o));
+}
+
 const CACHE_TTL = 180; // 秒
 const roomCache = new Map(); // rid -> { ts, payload }
 let ttwid = { value: "", ts: 0 };
@@ -223,6 +237,10 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (request.method !== "GET") return json({ ok: false, error: "只支持 GET" }, 405);
+
+    if (!originAllowed(request)) {
+      return json({ ok: false, error: "origin not allowed" }, 403);
+    }
 
     try {
       if (path === "/" || path === "/ping") {

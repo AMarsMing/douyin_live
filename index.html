@@ -354,10 +354,18 @@
     var port=m?m[1]:'8787';
     return location.port===port || (!location.port && port==='80');
   }
+  var SAME=false;                                     // 页面是否由解析器自己托管（127.0.0.1 或局域网 IP）
+  function probeSameOrigin(){
+    return fetch(location.origin+'/ping',{cache:'no-store'}).then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.service && String(j.service).indexOf('douyin-live-helper')===0){ SAME=true; return true; }
+        return false;
+      }).catch(function(){ return false; });
+  }
   function helperBase(){
     var w=(localStorage.getItem('dy_worker')||'').trim();
     if(w) return w.replace(/\/+$/,'');                // 公网 Worker：手机/分享链接也能用
-    if(sameOrigin()) return '';                       // 由解析器托管页面 → 同源，无限制
+    if(SAME) return '';                               // 由解析器托管页面 → 同源，无限制（本机或局域网）
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
   }
   function api(path, ms){
@@ -815,7 +823,7 @@
     }else if(st==='needhelper'){
       p.stIco.className='big'; p.stIco.textContent='🔌';
       p.tt.textContent='需要本机解析器';
-      p.dd.textContent = sameOrigin() ? (room.statusMsg||'解析器没在跑，启动后在窗口里重试')
+      p.dd.textContent = SAME ? (room.statusMsg||'解析器没在跑，启动后在窗口里重试')
         : '当前不是从本机地址打开，浏览器会拦截访问 127.0.0.1。请改用 http://127.0.0.1:8787 打开本页面';
       p.row.innerHTML='';
       p.row.appendChild(mkBtn('启动方法', function(){ document.getElementById('helperMask').classList.add('show'); }));
@@ -1062,7 +1070,7 @@
 
   /* ---------- 启动 ---------- */
   sync();
-  ping().then(function(ok){
+  probeSameOrigin().then(ping).then(function(ok){
     if(!ok && S.rooms.length===0) setTimeout(function(){
       document.getElementById('helperMask').classList.add('show');
     }, 800);
