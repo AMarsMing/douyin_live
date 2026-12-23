@@ -237,9 +237,7 @@
     <h3>使用说明</h3>
     <div class="sub">房间数据只保存在当前设备的浏览器里；分享链接不会带走任何房间数据。</div>
     <ol>
-      <li><b>先启动本机解析器</b>（只需一次，之后保持窗口开着）：把 <code>douyin_live_helper.py</code> 放任意目录，执行下面命令。
-          它只监听 <code>127.0.0.1</code>，不登录、不碰账号，只负责把公开的直播流地址取回来。</li>
-      <div class="cmd"><span>python3 douyin_live_helper.py</span><button class="btn sm copybtn" style="margin-left:auto">复制</button></div>
+      <li><b>直接添加就行</b>：解析服务已在云端跑着（默认地址见下方），不用启动任何程序、不用登录。</li>
       <li><b>添加</b>：粘贴 <code>live.douyin.com/房间号</code>、纯房间号或整段分享文案；<code>v.douyin.com</code> 短链会自动解析成房间号。</li>
       <li><b>播放</b>：添加后自动拉流。浏览器自动播放策略要求先静音，点面板左下角「🔇 点击开声」或右上 🔊 就有声音。</li>
       <li><b>音量</b>：每个面板有独立音量条与静音；顶栏 🔊 是主音量，统一缩放所有面板。</li>
@@ -248,19 +246,14 @@
       <li><b>删除</b>：面板右上 ✕，5 秒内可撤销；刷新页面不会丢。</li>
     </ol>
     <div class="hint">
-      <b>为什么要这个小程序？</b>抖音网页版在响应头声明了 <code>frame-ancestors</code> 白名单，任何第三方网页都嵌不进直播间（会白屏），接口也不允许跨域读取。而直播流 CDN 本身开启了 <code>Access-Control-Allow-Origin: *</code>，所以只要由本机小程序把流地址取回来，页面就能用 <code>&lt;video&gt;</code> 拉流，实现真正的多路同屏 + 独立音量。流地址是抖音签发的临时地址，页面每 3 分钟自动刷新。
+      <b>为什么需要云端解析？</b>抖音网页版声明了 <code>frame-ancestors</code> 白名单，第三方页面嵌不进直播间；接口也不允许跨域读取。而直播流 CDN 本身允许跨域，所以只要由一台服务器把公开的流地址取回来，页面就能用 <code>&lt;video&gt;</code> 拉流，实现多路同屏 + 独立音量。解析服务不接触任何账号、不保存任何数据，房间数据只留在你自己的浏览器里。
     </div>
     <div class="portrow">
-      本机解析器：<input id="portInput" value="http://127.0.0.1:8787">
-      <button class="btn sm" id="savePort">保存</button>
-    </div>
-    <div class="portrow">
-      公网解析器：<input id="workerInput" placeholder="https://xxx.ap-guangzhou.tencentscf.com">
+      云端解析器：<input id="workerInput" placeholder="https://xxx.ap-guangzhou.tencentscf.com">
       <button class="btn sm" id="saveWorker">保存</button>
     </div>
     <div class="hint" style="margin-top:0">
-      默认已填好云端解析器（腾讯云函数，国内可直连）—— 手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
-      想换成自己的：把仓库里的 <code>scf_main.py</code> 贴进腾讯云函数，拿到函数 URL 填这里即可。
+      已经默认填好，不用动它。手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
     </div>
     <div class="row"><button class="btn primary" id="helpClose" style="flex:1;justify-content:center">知道了</button></div>
   </div>
@@ -363,7 +356,8 @@
   }
   var PUBLIC_DEFAULT = 'https://1320825554-b9cwdoe8qj.ap-guangzhou.tencentscf.com';
   function helperBase(){
-    var w=(localStorage.getItem('dy_worker')||PUBLIC_DEFAULT).trim();
+    var w=(localStorage.getItem('dy_worker')||'').trim();
+    if(!w || /workers\.dev/i.test(w)) w=PUBLIC_DEFAULT;   // 空值或已废弃的 workers.dev 一律回落到云端解析器
     if(w) return w.replace(/\/+$/,'');                // 云端解析器：手机/分享链接也能用
     if(SAME) return '';                               // 由解析器托管页面 → 同源，无限制（本机或局域网）
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
@@ -388,11 +382,19 @@
       : (ok===false ? '<b>解析器</b> 未连接' : '<b>解析器</b> 检测中…');
   }
   function ping(){
-    return api('/ping', 2000).then(function(){ setHelper(true); return true; })
-      .catch(function(){ setHelper(false); return false; });
+    return api('/ping', 6000).then(function(){ setHelper(true); return true; })
+      .catch(function(){
+        if(SAME) { setHelper(false); return false; }
+        var cur=helperBase(), def=PUBLIC_DEFAULT.replace(/\/+$/,'');
+        if(cur===def){ setHelper(false); return false; }
+        localStorage.setItem('dy_worker', PUBLIC_DEFAULT);       // 存的旧地址失效 → 自动切回默认云端解析器
+        return api('/ping', 8000)
+          .then(function(){ setHelper(true); toast('已自动切回云端解析器'); return true; })
+          .catch(function(){ setHelper(false); return false; });
+      });
   }
   chip.onclick=function(){
-    document.getElementById(helperOk ? 'helpMask' : 'helperMask').classList.add('show');
+    document.getElementById('helpMask').classList.add('show');
   };
 
   /* ---------- 输入解析 ---------- */
@@ -822,13 +824,11 @@
       p.row.appendChild(mkBtn('立即检测', function(){ startRoom(room.id,{fresh:true}); }));
     }else if(st==='needhelper'){
       p.stIco.className='big'; p.stIco.textContent='🔌';
-      p.tt.textContent='解析器没连上';
+      p.tt.textContent='解析服务没连上';
       p.dd.textContent = SAME ? (room.statusMsg||'解析器没在跑，启动后在窗口里重试')
-        : '云端解析器暂时没响应。先点「重试」；还不行就点右上角「?」检查「公网解析器」地址是否完整（以 https:// 开头）。';
+        : '云端解析没响应，多为网络抖动。点「重试」即可；连续失败再点右上角「?」检查地址。';
       p.row.innerHTML='';
-      p.row.appendChild(mkBtn(SAME?'启动方法':'填公网地址', function(){
-        document.getElementById(SAME?'helperMask':'helpMask').classList.add('show');
-      }));
+      p.row.appendChild(mkBtn('检查设置', function(){ document.getElementById('helpMask').classList.add('show'); }));
       p.row.appendChild(mkBtn('重试', function(){ ping().then(function(ok){ if(ok) startRoom(room.id); }); }));
     }else if(st==='paused'){
       p.stIco.className='big'; p.stIco.textContent='⏸';
@@ -926,7 +926,7 @@
   function playAll(){
     if(!S.rooms.length){ toast('先添加直播间'); return; }
     ping().then(function(ok){
-      if(!ok){ document.getElementById('helperMask').classList.add('show'); return; }
+      if(!ok){ toast('云端解析器没响应，几秒后再试一次'); return; }
       S.rooms.forEach(function(r){ if(r.status!=='playing') startRoom(r.id); });
       toast('已开始拉流，默认静音；点面板「🔇 点击开声」听声音');
     });
@@ -1025,13 +1025,6 @@
       }else{ toast('还是连不上：确认窗口显示「就绪」且端口一致'); }
     });
   };
-  document.getElementById('savePort').onclick=function(){
-    var v=document.getElementById('portInput').value.trim();
-    if(!/^https?:\/\//.test(v)) v='http://'+v;
-    localStorage.setItem('dy_helper', v.replace(/\/+$/,''));
-    setHelper(null);
-    ping().then(function(ok){ toast(ok?'已连接':'没连上，检查地址和端口'); });
-  };
   document.getElementById('saveWorker').onclick=function(){
     var el=document.getElementById('workerInput');
     var v=el.value.trim();
@@ -1049,8 +1042,11 @@
     document.getElementById('helpMask').classList.add('show');
     setTimeout(function(){ var e=document.getElementById('workerInput'); if(e){ e.focus(); e.scrollIntoView({block:'center'}); } },200);
   };
-  document.getElementById('workerInput').value=(function(){ var v=localStorage.getItem('dy_worker'); return v===null?PUBLIC_DEFAULT:v; })();
-  document.getElementById('portInput').value=(localStorage.getItem('dy_helper')||'http://127.0.0.1:8787');
+  document.getElementById('workerInput').value=(function(){
+    var v=(localStorage.getItem('dy_worker')||'').trim();
+    if(!v || /workers\.dev/i.test(v)) v=PUBLIC_DEFAULT;
+    return v;
+  })();
 
   masterEl.addEventListener('input', function(){
     S.master=Number(masterEl.value); masterVal.textContent=S.master; applyMaster(); save();
@@ -1073,9 +1069,12 @@
   /* ---------- 启动 ---------- */
   sync();
   probeSameOrigin().then(ping).then(function(ok){
-    if(!ok && S.rooms.length===0) setTimeout(function(){
-      document.getElementById('helperMask').classList.add('show');
-    }, 800);
+    if(ok) return;
+    var tries=0;                       // 云端冷启动/网络抖动 → 自动重试，不需要用户做任何事
+    var t=setInterval(function(){
+      if(++tries>6){ clearInterval(t); return; }
+      ping().then(function(ok2){ if(ok2) clearInterval(t); });
+    }, 4000);
   });
   startRefreshLoop(); startAutoWatch(); startPlayWatch();
 })();
