@@ -255,12 +255,12 @@
       <button class="btn sm" id="savePort">保存</button>
     </div>
     <div class="portrow">
-      公网解析器（可选）：<input id="workerInput" placeholder="https://xxx.workers.dev">
+      公网解析器：<input id="workerInput" placeholder="https://xxx.ap-guangzhou.tencentscf.com">
       <button class="btn sm" id="saveWorker">保存</button>
     </div>
     <div class="hint" style="margin-top:0">
-      填了公网 Worker 就优先用它 —— 手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
-      Worker 代码在仓库里的 <code>cloudflare_worker.js</code>，粘到 Cloudflare Workers 部署一次即可。
+      默认已填好云端解析器（腾讯云函数，国内可直连）—— 手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
+      想换成自己的：把仓库里的 <code>scf_main.py</code> 贴进腾讯云函数，拿到函数 URL 填这里即可。
     </div>
     <div class="row"><button class="btn primary" id="helpClose" style="flex:1;justify-content:center">知道了</button></div>
   </div>
@@ -275,8 +275,7 @@
     <div class="hint">文件就是对话里给你的 <b>douyin_live_helper.py</b>，不用装任何第三方库。启动后窗口会显示「就绪 → http://127.0.0.1:8787」，保持窗口开着，再回来点下面的按钮。</div>
     <div class="hint" style="margin-top:10px">
       <b>手机上 / 用 GitHub Pages 打开时连不上本机</b>（浏览器禁止 https 页面访问 127.0.0.1）。
-      这种情况改用公网解析器：把仓库里的 <code>cloudflare_worker.js</code> 部署到 Cloudflare Workers，
-      拿到 <code>https://xxx.workers.dev</code> 后填到「?」里的「公网解析器」，保存即生效。
+      这种情况用云端解析器：点下面「填公网地址」，填腾讯云函数的 URL（形如 <code>https://xxx.ap-guangzhou.tencentscf.com</code>），保存即生效。
     </div>
     <div class="row">
       <button class="btn" id="openWorker" style="flex:1;justify-content:center">填公网地址</button>
@@ -362,9 +361,11 @@
         return false;
       }).catch(function(){ return false; });
   }
+  var PUBLIC_DEFAULT = 'https://1320825554-b9cwdoe8qj.ap-guangzhou.tencentscf.com';
   function helperBase(){
-    var w=(localStorage.getItem('dy_worker')||'').trim();
-    if(w) return w.replace(/\/+$/,'');                // 公网 Worker：手机/分享链接也能用
+    var raw=localStorage.getItem('dy_worker');
+    var w=(raw===null?PUBLIC_DEFAULT:raw).trim();
+    if(w) return w.replace(/\/+$/,'');                // 云端解析器：手机/分享链接也能用
     if(SAME) return '';                               // 由解析器托管页面 → 同源，无限制（本机或局域网）
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
   }
@@ -1035,10 +1036,10 @@
     var v=el.value.trim();
     if(v && !/^https?:\/\//.test(v)) v='https://'+v;
     if(v){ localStorage.setItem('dy_worker', v.replace(/\/+$/,'')); }
-    else { localStorage.removeItem('dy_worker'); }
+    else { localStorage.setItem('dy_worker', ''); }
     setHelper(null);
     ping().then(function(ok){
-      toast(ok?'公网解析器已连接':'还是连不上：检查 Worker 是否已 Deploy、地址是否带 https://');
+      toast(ok?'云端解析器已连接':'还是连不上：确认函数 URL 完整、以 https:// 开头');
       if(ok) S.rooms.forEach(function(r){ if(r.status!=='playing') startRoom(r.id); });
     });
   };
@@ -1047,7 +1048,7 @@
     document.getElementById('helpMask').classList.add('show');
     setTimeout(function(){ var e=document.getElementById('workerInput'); if(e){ e.focus(); e.scrollIntoView({block:'center'}); } },200);
   };
-  document.getElementById('workerInput').value=(localStorage.getItem('dy_worker')||'');
+  document.getElementById('workerInput').value=(function(){ var v=localStorage.getItem('dy_worker'); return v===null?PUBLIC_DEFAULT:v; })();
   document.getElementById('portInput').value=(localStorage.getItem('dy_helper')||'http://127.0.0.1:8787');
 
   masterEl.addEventListener('input', function(){
