@@ -1,0 +1,11 @@
+# Render 部署配置（免费档即可）：把这个文件放在仓库根目录
+services:
+  - type: web
+    name: douyin-live
+    runtime: python
+    plan: free
+    buildCommand: "echo no-deps"
+    startCommand: "python douyin_live_helper.py"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"

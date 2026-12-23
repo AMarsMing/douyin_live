@@ -36,7 +36,7 @@ import socket
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PORT = int(os.environ.get("DY_HELPER_PORT", "8787"))
+PORT = int(os.environ.get("DY_HELPER_PORT") or os.environ.get("PORT") or "8787")  # 兼容 Render/Railway 等平台的 $PORT
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
 
