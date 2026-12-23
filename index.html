@@ -255,6 +255,7 @@
     <div class="hint" style="margin-top:0">
       已经默认填好，不用动它。手机、别人打开这个链接、GitHub Pages 地址都能直接播，本机什么都不用开。
     </div>
+    <div class="hint" id="diagBox" style="margin-top:0">自检：—</div>
     <div class="row"><button class="btn primary" id="helpClose" style="flex:1;justify-content:center">知道了</button></div>
   </div>
 </div>
@@ -362,20 +363,28 @@
     if(SAME) return '';                               // 由解析器托管页面 → 同源，无限制（本机或局域网）
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
   }
+  var LAST_ERR='';
   function api(path, ms){
+    var base=helperBase();
     return new Promise(function(resolve, reject){
-      var ctl=new AbortController(), t=setTimeout(function(){ ctl.abort(); }, ms||12000);
-      fetch(helperBase()+path, {signal:ctl.signal, cache:'no-store'}).then(function(r){
+      var ctl=new AbortController(), t=setTimeout(function(){ ctl.abort(); LAST_ERR='超时(网络不通或域名被拦)'; }, ms||12000);
+      fetch(base+path, {signal:ctl.signal, cache:'no-store'}).then(function(r){
         clearTimeout(t);
-        if(!r.ok) throw new Error('HTTP '+r.status);
+        if(!r.ok){ LAST_ERR='HTTP '+r.status; throw new Error('HTTP '+r.status); }
         return r.json();
-      }).then(resolve).catch(function(e){ clearTimeout(t); reject(e); });
+      }).then(resolve).catch(function(e){
+        clearTimeout(t);
+        if(!LAST_ERR) LAST_ERR=(e&&e.message)||'fetch 失败';
+        reject(e);
+      });
     });
   }
+  function diagText(){ return (helperBase()||'(本机同源)') + ' · ' + (LAST_ERR||'未知'); }
 
   /* ---------- 解析器状态 ---------- */
   function setHelper(ok){
     helperOk = ok;
+    try{ if(typeof refreshDiag==='function') refreshDiag(); }catch(e){}
     chip.classList.toggle('ok', ok===true);
     chip.classList.toggle('off', ok===false);
     chip.querySelector('span:last-child').innerHTML = ok===true ? '<b>解析器</b> 在线'
@@ -826,7 +835,7 @@
       p.stIco.className='big'; p.stIco.textContent='🔌';
       p.tt.textContent='解析服务没连上';
       p.dd.textContent = SAME ? (room.statusMsg||'解析器没在跑，启动后在窗口里重试')
-        : '云端解析没响应，多为网络抖动。点「重试」即可；连续失败再点右上角「?」检查地址。';
+        : '云端解析没响应：' + diagText() + '。点「重试」再看，仍失败把这一行发我。';
       p.row.innerHTML='';
       p.row.appendChild(mkBtn('检查设置', function(){ document.getElementById('helpMask').classList.add('show'); }));
       p.row.appendChild(mkBtn('重试', function(){ ping().then(function(ok){ if(ok) startRoom(room.id); }); }));
@@ -1025,6 +1034,8 @@
       }else{ toast('还是连不上：确认窗口显示「就绪」且端口一致'); }
     });
   };
+  var diagBox=document.getElementById('diagBox');
+  function refreshDiag(){ if(diagBox) diagBox.textContent='自检：'+(helperOk===true?'连接正常':(helperOk===false?diagText():'检测中…')); }
   document.getElementById('saveWorker').onclick=function(){
     var el=document.getElementById('workerInput');
     var v=el.value.trim();
