@@ -363,8 +363,7 @@
   }
   var PUBLIC_DEFAULT = 'https://1320825554-b9cwdoe8qj.ap-guangzhou.tencentscf.com';
   function helperBase(){
-    var raw=localStorage.getItem('dy_worker');
-    var w=(raw===null?PUBLIC_DEFAULT:raw).trim();
+    var w=(localStorage.getItem('dy_worker')||PUBLIC_DEFAULT).trim();
     if(w) return w.replace(/\/+$/,'');                // 云端解析器：手机/分享链接也能用
     if(SAME) return '';                               // 由解析器托管页面 → 同源，无限制（本机或局域网）
     return (localStorage.getItem('dy_helper')||'http://127.0.0.1:8787').replace(/\/+$/,'');
@@ -823,11 +822,13 @@
       p.row.appendChild(mkBtn('立即检测', function(){ startRoom(room.id,{fresh:true}); }));
     }else if(st==='needhelper'){
       p.stIco.className='big'; p.stIco.textContent='🔌';
-      p.tt.textContent='需要本机解析器';
+      p.tt.textContent='解析器没连上';
       p.dd.textContent = SAME ? (room.statusMsg||'解析器没在跑，启动后在窗口里重试')
-        : '当前不是从本机地址打开，浏览器会拦截访问 127.0.0.1。请改用 http://127.0.0.1:8787 打开本页面';
+        : '云端解析器暂时没响应。先点「重试」；还不行就点右上角「?」检查「公网解析器」地址是否完整（以 https:// 开头）。';
       p.row.innerHTML='';
-      p.row.appendChild(mkBtn('启动方法', function(){ document.getElementById('helperMask').classList.add('show'); }));
+      p.row.appendChild(mkBtn(SAME?'启动方法':'填公网地址', function(){
+        document.getElementById(SAME?'helperMask':'helpMask').classList.add('show');
+      }));
       p.row.appendChild(mkBtn('重试', function(){ ping().then(function(ok){ if(ok) startRoom(room.id); }); }));
     }else if(st==='paused'){
       p.stIco.className='big'; p.stIco.textContent='⏸';
